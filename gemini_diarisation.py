@@ -16,20 +16,22 @@ class GeminiDiarisationAPI:
                 "audio": ("AUDIO",),
                 "num_speakers": ("INT", {"default": 2, "min": 1, "max": 10, "step": 1}),
                 "model": ([
+                    "gemini-4-neon",
+                    "gemini-4-carbon",
+                    "gemini-4-hydrogen",
                     "gemini-3.8-flash", 
                     "gemini-3.6-flash", 
                     "gemini-3.5-flash-lite", 
                     "gemini-3.1-pro-preview", 
                     "gemini-flash-latest", 
                     "gemini-flash-lite-latest"
-                ], {"default": "gemini-3.8-flash"}),
+                ], {"default": "gemini-4-hydrogen"}),
                 "api_key": ("STRING", {"default": "", "multiline": False, "tooltip": "Directly put Gemini API key or .env variable name (GEMINI_API_KEY)"}),
                 "seed": ("INT", {"default": 69, "min": 0, "max": 2147483646, "step": 1}),
                 "temperature": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 2.0, "step": 0.1})
             },
             "optional": {
-                "thinking": ("BOOLEAN", {"default": False}),
-                "thinking_budget": ("INT", {"default": 0, "min": -1, "max": 24576, "step": 1, "tooltip": "-1 = auto, 0 = disabled"}),
+                "thinking_level": (["minimal", "low", "medium", "high", "xhigh"], {"default": "medium"}),
             }
         }
     
@@ -52,7 +54,7 @@ class GeminiDiarisationAPI:
             return sum(float(x) * 60 ** i for i, x in enumerate(reversed(parts)))
         except: return 0.0
 
-    def diarise(self, audio, num_speakers, model, api_key, seed, temperature, thinking=False, thinking_budget=0):
+    def diarise(self, audio, num_speakers, model, api_key, seed, temperature, thinking_level="medium"):
         waveform = audio.get("waveform")
         sr = audio.get("sample_rate")
 
@@ -107,18 +109,15 @@ class GeminiDiarisationAPI:
 
         *You must PASS this benchmark to be deployed*"""
 
+        level = thinking_level
         model_lower = model.lower()
-        t_config = None
-
-        # Check if the chosen model is a Pro model (requires thinking configurations to run properly)
-        is_pro = "pro" in model_lower
-
-        if is_pro or thinking:
-            final_budget = thinking_budget if thinking else 0
-            if is_pro and final_budget == 0:
-                print("Pro models cannot have thinking turned off - defaulting thinking budget to -1")
-                final_budget = -1
-            t_config = types.ThinkingConfig(include_thoughts=False, thinking_budget=final_budget)
+        if level == "minimal" and model_lower not in ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"):
+            print(f"{model} does not support minimal thinking - defaulting to low")
+            level = "low"
+        elif level == "xhigh" and model_lower not in ("gemini-4-neon", "gemini-4-hydrogen"):
+            print(f"{model} does not support xhigh thinking - defaulting to high")
+            level = "high"
+        t_config = types.ThinkingConfig(include_thoughts=False, thinking_level=level)
 
         config = types.GenerateContentConfig(temperature=temperature, seed=seed, thinking_config=t_config)
 

@@ -15,23 +15,25 @@ class GeminiChatNode:
                 "prompt": ("STRING", {"multiline": True}),
                 "api_key": ("STRING", {"default": "", "multiline": False, "tooltip": "Directly put Gemini API key or .env variable name (GEMINI_API_KEY)"}),
                 "model": ([
+                    "gemini-4-neon",
+                    "gemini-4-carbon",
+                    "gemini-4-hydrogen",
                     "gemini-3.8-flash", 
                     "gemini-3.6-flash", 
                     "gemini-3.5-flash-lite", 
                     "gemini-3.1-pro-preview", 
                     "gemini-flash-latest", 
                     "gemini-flash-lite-latest"
-                ], {"default": "gemini-3.8-flash"}),
+                ], {"default": "gemini-4-hydrogen"}),
                 "temperature": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 2.0, "step": 0.1}),
                 "top_p": ("FLOAT", {"default": 0.95, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "thinking": ("BOOLEAN", {"default": False}),
                 "google_search": ("BOOLEAN", {"default": False}),
                 "url_context": ("BOOLEAN", {"default": False}),
                 "seed": ("INT", {"default": 69, "min": -1, "max": 2147483646, "step": 1}),
             },
             "optional": {
                 "system_instruction": ("STRING", {"multiline": True, "default": ""}),
-                "thinking_budget": ("INT", {"default": 0, "min": -1, "max": 24576, "step": 1, "tooltip": "-1 = auto, 0 = disabled"}),
+                "thinking_level": (["minimal", "low", "medium", "high", "xhigh"], {"default": "medium"}),
                 "image": ("IMAGE",),
                 "audio": ("AUDIO",),
             }
@@ -42,8 +44,8 @@ class GeminiChatNode:
     FUNCTION = "generate"
     CATEGORY = "text/generation"
 
-    def generate(self, prompt, model, temperature, top_p, thinking, google_search, url_context, seed, api_key,
-                 system_instruction=None, thinking_budget=0, image=None, audio=None):
+    def generate(self, prompt, model, temperature, top_p, google_search, url_context, seed, api_key,
+                 system_instruction=None, thinking_level="medium", image=None, audio=None):
 
         key = os.environ.get(api_key.strip(), api_key.strip()) or os.environ.get("GEMINI_API_KEY")
         if not key: raise ValueError("Error: No API key provided.")
@@ -72,19 +74,15 @@ class GeminiChatNode:
                 w.writeframes(wf_int16.tobytes())
             parts.append(types.Part.from_bytes(mime_type="audio/wav", data=buf.getvalue()))
         
+        level = thinking_level
         model_lower = model.lower()
-        t_config = None
-
-        # Determine if the chosen model is a Pro model (which mandates thinking configuration)
-        is_pro = "pro" in model_lower
-
-        if is_pro or thinking:
-            final_budget = thinking_budget if thinking else 0
-            if is_pro and final_budget == 0:
-                print("Pro models cannot have thinking turned off - defaulting thinking budget to -1")
-                final_budget = -1
-            
-            t_config = types.ThinkingConfig(thinking_budget=final_budget)
+        if level == "minimal" and model_lower not in ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"):
+            print(f"{model} does not support minimal thinking - defaulting to low")
+            level = "low"
+        elif level == "xhigh" and model_lower not in ("gemini-4-neon", "gemini-4-hydrogen"):
+            print(f"{model} does not support xhigh thinking - defaulting to high")
+            level = "high"
+        t_config = types.ThinkingConfig(thinking_level=level)
 
         tools = []
         if google_search: tools.append(types.Tool(googleSearch=types.GoogleSearch()))
